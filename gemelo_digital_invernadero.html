@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Invernadero Sims - el profesantucho</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+            font-family: monospace;
+        }
+
+        .etiqueta {
+            color: white;
+            font-size: 5px;
+            font-weight: normal;
+            background: rgba(0, 0, 0, 0.85);
+            padding: 1px 3px;
+            border-radius: 2px;
+            border: 1px solid #444;
+            white-space: nowrap;
+            pointer-events: none;
+            transform: translate(-50%, -100%);
+            text-align: center;
+            line-height: 1.0;
+            display: block;
+        }
+
+        #panel-control {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(15, 15, 15, 0.95);
+            padding: 10px;
+            border-radius: 6px;
+            color: white;
+            max-height: 90vh;
+            overflow-y: auto;
+            z-index: 100;
+            width: 240px;
+            font-size: 10px;
+            border: 1px solid #444;
+        }
+
+        #panel-control::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        #panel-control::-webkit-scrollbar-thumb {
+            background: #555;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="panel-control" class="shadow-lg">
+        <h6 class="text-info text-center mb-1 fw-bold" style="font-size: 11px;">Invernadero Sims</h6>
+        <div id="hud-juego" class="mb-2 p-1 bg-dark rounded border border-secondary text-center"
+            style="font-size: 9px;">
+            <span>Agua Tanques: <strong id="val-agua" class="text-info">100%</strong></span><br>
+            <span>Energía Sims: <strong id="val-energia" class="text-warning">100%</strong></span><br>
+            <span>Cosechadas: <strong id="val-cosecha" class="text-success">0</strong></span>
+        </div>
+        <div class="mb-2">
+            <label class="form-label text-white-50 mb-0" style="font-size: 9px;">Modo de Acción del Sim:</label>
+            <select id="select-accion" class="form-select form-select-sm bg-dark text-white border-secondary"
+                style="font-size: 10px;">
+                <option value="sembrar">1. Tirar Semilla</option>
+                <option value="regar">2. Regar Parcela (+3)</option>
+                <option value="cosechar">3. Cosechar Planta Madura</option>
+            </select>
+        </div>
+        <div id="inputs-container" class="vstack gap-1"></div>
+        <hr class="border-secondary my-2">
+        <div class="vstack gap-1">
+            <button id="btn-accion-sim" class="btn btn-outline-success btn-sm py-1 fw-bold"
+                style="font-size: 10px;">Ejecutar Acción Frente al Sim</button>
+            <button id="btn-dormir" class="btn btn-outline-warning btn-sm py-0" style="font-size: 10px;">Dormir /
+                Descansar</button>
+            <button id="btn-bombear" class="btn btn-outline-primary btn-sm py-0" style="font-size: 10px;">Recargar
+                Tanques de Agua</button>
+        </div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+        // 1. CREACION DE LA ESCENA
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a1a);
+
+        // 2. CREACION DE LA CAMARA
+        const camera = new THREE.PerspectiveCamera(
+            50,
+            window.innerWidth / window.innerHeight,
+            0.1,
+            1000
+        );
+
+        // 3. CREACION DEL RENDERIZADOR WEBGL
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // 4. CREACION DEL RENDERIZADOR DE ETIQUETAS
+        const labelRenderer = new CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        // 5. ILUMINACION
+        const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+        scene.add(ambientLight);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(2, 5, 3);
+        scene.add(directionalLight);
+
+        // 6. DEFINICION DE COLORES
+        const colorGris = new THREE.Color(0x7F7F7F);
+        const colorMarron = new THREE.Color(0x8B4513);
+        const colorNaranja = new THREE.Color(0xFFA500);
+        const colorAzul = new THREE.Color(0x1E90FF);
+        const colorAgua = new THREE.Color(0x1E90FF);
+
+        // --- 6.4. SUELO VERDE TIPO PASTO PARA EL EXTERIOR ---
+        const planoSueloGeo = new THREE.PlaneGeometry(30, 30);
+        const planoSueloMat = new THREE.MeshStandardMaterial({
+            color: 0x6b5832,
+            roughness: 0.9,
+            metalness: 0.05
+        });
+        const planoSuelo = new THREE.Mesh(planoSueloGeo, planoSueloMat);
+        planoSuelo.rotation.x = -Math.PI / 2;
+        planoSuelo.position.set(0, -0.06, 0);
+        scene.add(planoSuelo);
+
+        const gridHelper = new THREE.GridHelper(30, 30, 0x444444, 0x2c2c2c);
+        gridHelper.position.set(0, -0.05, 0);
+        scene.add(gridHelper);
+
+        // --- 6.4.1. PARED BLANCA EN X = 3 ---
+        const alturaPared = 3.0;
+        const anchoPared = 10.0;
+        const geoPared = new THREE.BoxGeometry(0.1, alturaPared, anchoPared);
+        const matPared = new THREE.MeshStandardMaterial({
+            color: 0xf0f0f0,
+            roughness: 0.7,
+            metalness: 0.1
+        });
+        const paredBlanca = new THREE.Mesh(geoPared, matPared);
+        paredBlanca.position.set(3, alturaPared / 2, 0);
+        scene.add(paredBlanca);
+
+        // --- 6.4.1.1. LUZ / ALARMA EN LA PARED ---
+        const geoAlarma = new THREE.SphereGeometry(0.15, 16, 16);
+        const matAlarma = new THREE.MeshStandardMaterial({
+            color: 0x444444,
+            emissive: 0x000000,
+            roughness: 0.2
+        });
+        const meshAlarma = new THREE.Mesh(geoAlarma, matAlarma);
+        meshAlarma.position.set(2.94, 2.0, 0);
+        scene.add(meshAlarma);
+
+        // --- 6.4.2. PARED FRONTAL CON PUERTA (z = 5) ---
+        const zFrente = 5.0;
+        const xMinPared = -2.85;
+        const xMaxPared = 3.0;
+        const anchoPuerta = 1.0;
+        const altoPuerta = 2.0;
+
+        const grupoEstructuraFija = new THREE.Group();
+        scene.add(grupoEstructuraFija);
+
+        const anchoIzqFrente = (anchoPuerta / 2) - xMinPared;
+        const geoIzqFrente = new THREE.BoxGeometry(anchoIzqFrente, alturaPared, 0.1);
+        const paredIzqFrente = new THREE.Mesh(geoIzqFrente, matPared);
+        paredIzqFrente.position.set(xMinPared + anchoIzqFrente / 2, alturaPared / 2, zFrente);
+        grupoEstructuraFija.add(paredIzqFrente);
+
+        const anchoDerFrente = xMaxPared - (anchoPuerta / 2);
+        const geoDerFrente = new THREE.BoxGeometry(anchoDerFrente, alturaPared, 0.1);
+        const paredDerFrente = new THREE.Mesh(geoDerFrente, matPared);
+        paredDerFrente.position.set(xMaxPared - anchoDerFrente / 2, alturaPared / 2, zFrente);
+        grupoEstructuraFija.add(paredDerFrente);
+
+        const altoDintel = alturaPared - altoPuerta;
+        const geoDintel = new THREE.BoxGeometry(anchoPuerta, altoDintel, 0.1);
+        const dintelPuerta = new THREE.Mesh(geoDintel, matPared);
+        dintelPuerta.position.set(0, altoPuerta + altoDintel / 2, zFrente);
+        grupoEstructuraFija.add(dintelPuerta);
+
+        // --- 6.4.3. PARED TRASERA (z = -5) ---
+        const anchoCierreZ = 3.0 - (-2.85);
+        const geoCierreZ = new THREE.BoxGeometry(anchoCierreZ, alturaPared, 0.1);
+        const paredCierreZOpuesta = new THREE.Mesh(geoCierreZ, matPared);
+        paredCierreZOpuesta.position.set((3 + (-2.85)) / 2, alturaPared / 2, -5.0);
+        grupoEstructuraFija.add(paredCierreZOpuesta);
+
+        // --- 6.6. COLUMNAS Y PARÁBOLAS ---
+        const alturaColumna = 1.05;
+        const alturaCentro = 2.1;
+
+        const geoColumna = new THREE.CylinderGeometry(0.04, 0.04, alturaColumna, 16);
+        geoColumna.translate(0, alturaColumna / 2, 0);
+        const matColumna = new THREE.MeshStandardMaterial({
+            color: 0xaaaaaa,
+            metalness: 0.5,
+            roughness: 0.3
+        });
+
+        const posicionesX = [-2.85, -0.95, 0.95, 2.85];
+        const curvasArches = [];
+
+        posicionesX.forEach(xVal => {
+            const colBack = new THREE.Mesh(geoColumna, matColumna);
+            colBack.position.set(xVal, 0, -1.05);
+            scene.add(colBack);
+
+            const colFront = new THREE.Mesh(geoColumna, matColumna);
+            colFront.position.set(xVal, 0, 1.05);
+            scene.add(colFront);
+
+            const curva = new THREE.QuadraticBezierCurve3(
+                new THREE.Vector3(xVal, alturaColumna, -1.05),
+                new THREE.Vector3(xVal, alturaCentro, 0),
+                new THREE.Vector3(xVal, alturaColumna, 1.05)
+            );
+
+            curvasArches.push(curva);
+
+            const puntosArco = curva.getPoints(50);
+            const geoArco = new THREE.BufferGeometry().setFromPoints(puntosArco);
+            const matArco = new THREE.LineBasicMaterial({ color: 0xcccccc, linewidth: 2 });
+            const arco = new THREE.Line(geoArco, matArco);
+            scene.add(arco);
+        });
+
+        // --- 6.7. MALLA EN EL TECHO ---
+        const matMalla = new THREE.LineBasicMaterial({ color: 0x88bb88, transparent: true, opacity: 0.6 });
+
+        for (let j = 0; j <= 10; j++) {
+            const tParam = j / 10;
+            const puntosLongitudinal = [];
+
+            for (let i = 0; i <= 50; i++) {
+                const tArco = i / 50;
+                const puntoIzq = curvasArches[0].getPoint(tArco);
+                const puntoDer = curvasArches[curvasArches.length - 1].getPoint(tArco);
+                const xActual = THREE.MathUtils.lerp(puntoIzq.x, puntoDer.x, tParam);
+                const yActual = THREE.MathUtils.lerp(puntoIzq.y, puntoDer.y, tParam);
+                const zActual = THREE.MathUtils.lerp(puntoIzq.z, puntoDer.z, tParam);
+                puntosLongitudinal.push(new THREE.Vector3(xActual, yActual, zActual));
+            }
+            const geoLine = new THREE.BufferGeometry().setFromPoints(puntosLongitudinal);
+            const lineaMalla = new THREE.Line(geoLine, matMalla);
+            scene.add(lineaMalla);
+        }
+
+        for (let i = 0; i <= 50; i++) {
+            const tArco = i / 50;
+            const puntosTransversales = [];
+            curvasArches.forEach(curva => {
+                const pt = curva.getPoint(tArco);
+                puntosTransversales.push(new THREE.Vector3(pt.x, pt.y, pt.z));
+            });
+            const geoTrans = new THREE.BufferGeometry().setFromPoints(puntosTransversales);
+            const lineaTrans = new THREE.Line(geoTrans, matMalla);
+            scene.add(lineaTrans);
+        }
+
+        // --- 6.8. NAYLON TRANSPARENTE ---
+        const shapeArc = new THREE.Shape();
+        shapeArc.moveTo(-1.05, 0);
+        shapeArc.lineTo(-1.05, alturaColumna);
+        shapeArc.quadraticCurveTo(0, alturaCentro, 1.05, alturaColumna);
+        shapeArc.lineTo(1.05, 0);
+
+        const anchoTotal = posicionesX[3] - posicionesX[0];
+        const extrudeSettings = {
+            steps: 20,
+            depth: anchoTotal,
+            bevelEnabled: false
+        };
+
+        const geoExtrusion = new THREE.ExtrudeGeometry(shapeArc, extrudeSettings);
+        const matNaylon = new THREE.MeshStandardMaterial({
+            color: 0xddeeff,
+            roughness: 0.1,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.3,
+            side: THREE.DoubleSide,
+            depthWrite: false
+        });
+
+        const meshNaylon = new THREE.Mesh(geoExtrusion, matNaylon);
+        meshNaylon.rotation.y = Math.PI / 2;
+        meshNaylon.position.x = -2.85;
+        scene.add(meshNaylon);
+
+        // --- 7. CREACION DEL PERSONAJE 3D ---
+        const grupoPersonaje = new THREE.Group();
+        grupoPersonaje.position.set(0, 0, 7.5);
+        scene.add(grupoPersonaje);
+
+        const geoCuerpo = new THREE.CylinderGeometry(0.15, 0.15, 0.5, 16);
+        geoCuerpo.translate(0, 0.25, 0);
+        const matCuerpo = new THREE.MeshStandardMaterial({ color: 0x007bff, roughness: 0.4 });
+        const cuerpoMesh = new THREE.Mesh(geoCuerpo, matCuerpo);
+        grupoPersonaje.add(cuerpoMesh);
+
+        const geoCabeza = new THREE.SphereGeometry(0.12, 16, 16);
+        geoCabeza.translate(0, 0.62, 0);
+        const matCabeza = new THREE.MeshStandardMaterial({ color: 0xffdbac, roughness: 0.5 });
+        const cabezaMesh = new THREE.Mesh(geoCabeza, matCabeza);
+        grupoPersonaje.add(cabezaMesh);
+
+        const geoNariz = new THREE.BoxGeometry(0.06, 0.06, 0.12);
+        geoNariz.translate(0, 0.62, 0.12);
+        const matNariz = new THREE.MeshStandardMaterial({ color: 0x333333 });
+        const narizMesh = new THREE.Mesh(geoNariz, matNariz);
+        grupoPersonaje.add(narizMesh);
+
+        // Variables de control de teclado y mouse para órbita libre y zoom
+        const teclasPresionadas = {};
+        let distanciaCamara = 3.5;
+        const distanciaMinZoom = 1.0;
+        const distanciaMaxZoom = 9.0;
+
+        let anguloOrbitaTheta = 0;
+        let anguloOrbitaPhi = Math.PI / 3;
+
+        let estaArrastrandoIzquierda = false;
+        let estaArrastrandoDerecha = false;
+        let ultimaPosX = 0;
+        let ultimaPosY = 0;
+
+        window.addEventListener('keydown', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+                e.preventDefault();
+                teclasPresionadas[e.key] = true;
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+                teclasPresionadas[e.key] = false;
+            }
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            if (e.button === 0) {
+                estaArrastrandoIzquierda = true;
+            } else if (e.button === 2) {
+                estaArrastrandoDerecha = true;
+            }
+            ultimaPosX = e.clientX;
+            ultimaPosY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 0) estaArrastrandoIzquierda = false;
+            if (e.button === 2) estaArrastrandoDerecha = false;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            const deltaX = e.clientX - ultimaPosX;
+            const deltaY = e.clientY - ultimaPosY;
+            ultimaPosX = e.clientX;
+            ultimaPosY = e.clientY;
+
+            if (estaArrastrandoIzquierda) {
+                anguloOrbitaTheta -= deltaX * 0.005;
+                anguloOrbitaPhi -= deltaY * 0.005;
+                anguloOrbitaPhi = Math.max(0.1, Math.min(Math.PI / 2 - 0.05, anguloOrbitaPhi));
+            }
+
+            if (estaArrastrandoDerecha) {
+                distanciaCamara += deltaY * 0.015;
+                distanciaCamara = Math.max(distanciaMinZoom, Math.min(distanciaMaxZoom, distanciaCamara));
+            }
+        });
+
+        window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        // Contenedor HTML de inputs generado dinámicamente con Bootstrap
+        const panelInputsContainer = document.getElementById('inputs-container');
+        const geometriaParcela = new THREE.BoxGeometry(0.8, 0.1, 0.8);
+        const listaParcelas = [];
+        let nivelAguaTanques = 10.0;
+        let energiaSim = 100.0;
+        let cosechasTotales = 0;
+
+        function obtenerEstadoSuelo(p) {
+            if (!p.tieneSemilla) return "tierra vacia";
+            if (p.crecimiento >= 10) return "lista para cosechar!";
+            if (p.valor <= 3) return "muy seco (alarma)";
+            if (p.valor <= 7) return "creciendo (seco)";
+            return "creciendo (optimo)";
+        }
+
+        function crearFilaParcela(nombre, i, zPos) {
+            const materialZona = new THREE.MeshStandardMaterial({ color: 0x7F7F7F, roughness: 0.8 });
+            const bloque = new THREE.Mesh(geometriaParcela, materialZona);
+            const posX = (i - 2.5) * 0.95;
+            bloque.position.set(posX, 0, zPos);
+            scene.add(bloque);
+
+            // Malla 3D pequeña para la planta que crecerá encima
+            const geoPlanta = new THREE.ConeGeometry(0.15, 0.01, 8);
+            geoPlanta.translate(0, 0.05, 0);
+            const matPlanta = new THREE.MeshStandardMaterial({ color: 0x228B22, roughness: 0.5 });
+            const meshPlanta = new THREE.Mesh(geoPlanta, matPlanta);
+            meshPlanta.visible = false;
+            bloque.add(meshPlanta);
+
+            const divEtiqueta = document.createElement('div');
+            divEtiqueta.className = 'etiqueta';
+            divEtiqueta.innerHTML = `tierra vacia`;
+            const etiqueta3D = new CSS2DObject(divEtiqueta);
+            etiqueta3D.position.set(0, 0.15, 0);
+            bloque.add(etiqueta3D);
+
+            const parcelaObj = {
+                mesh: bloque,
+                material: materialZona,
+                meshPlanta: meshPlanta,
+                nombre: `${nombre}${i + 1}`,
+                div: divEtiqueta,
+                inputEl: null,
+                valor: 0.0,       // Humedad
+                tieneSemilla: false,
+                crecimiento: 0.0  // Nivel de desarrollo de la planta (0 a 10)
+            };
+            listaParcelas.push(parcelaObj);
+
+            const divControl = document.createElement('div');
+            divControl.className = 'input-group input-group-sm';
+            divControl.innerHTML = `
+                <span class="input-group-text bg-secondary text-white border-secondary px-2" style="font-size: 9px; width: 45px;">${nombre}${i + 1}</span>
+                <input type="number" class="form-control bg-dark text-white border-secondary text-center px-1" min="0" max="10" step="0.1" value="0.0" style="font-size: 10px; height: 22px;">
+            `;
+            panelInputsContainer.appendChild(divControl);
+
+            const inputEl = divControl.querySelector('input');
+            parcelaObj.inputEl = inputEl;
+
+            inputEl.addEventListener('input', (e) => {
+                parcelaObj.valor = parseFloat(e.target.value) || 0;
+                actualizarParcelaVisual(parcelaObj);
+                evaluarAlarmaPared();
+                actualizarHUDJuego();
+            });
+        }
+
+        // --- 8. CREACION DE LAS 12 PARCELAS ---
+        for (let i = 0; i < 6; i++) { crearFilaParcela('A', i, -0.6); }
+        for (let i = 0; i < 6; i++) { crearFilaParcela('B', i, 0.6); }
+
+        // --- 9. CREACION DE LOS 2 TANQUES AL FONDO ---
+        const alturaMaximaTanque = 0.75;
+        const radioTanque = 0.5;
+        const listaTanques = [];
+        const tanquesConfig = [
+            { nombre: "Tanque 1", x: +2.3, z: +2.6 },
+            { nombre: "Tanque 2", x: +2.3, z: +3.9 }
+        ];
+
+        const geoEstructuraTanque = new THREE.CylinderGeometry(radioTanque, radioTanque, alturaMaximaTanque, 32, 1, true);
+        const matEstructuraTanque = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide,
+            roughness: 0.1
+        });
+
+        const geoRellenoTanque = new THREE.CylinderGeometry(radioTanque - 0.04, radioTanque - 0.04, alturaMaximaTanque, 32);
+        geoRellenoTanque.translate(0, alturaMaximaTanque / 2, 0);
+
+        tanquesConfig.forEach((d) => {
+            const grupoTanque = new THREE.Group();
+            grupoTanque.position.set(d.x, 0, d.z);
+            scene.add(grupoTanque);
+            const meshEstructura = new THREE.Mesh(geoEstructuraTanque, matEstructuraTanque);
+            meshEstructura.position.set(0, alturaMaximaTanque / 2, 0);
+            grupoTanque.add(meshEstructura);
+            const matRelleno = new THREE.MeshStandardMaterial({
+                color: colorAgua,
+                roughness: 0.2,
+                metalness: 0.1,
+                transparent: true,
+                opacity: 0.9
+            });
+            const meshRelleno = new THREE.Mesh(geoRellenoTanque, matRelleno);
+            grupoTanque.add(meshRelleno);
+            listaTanques.push({ mesh: meshRelleno, nombre: d.nombre });
+        });
+
+        // 10. FUNCION DE MAPEO VISUAL PARA LAS PARCELAS
+        function actualizarParcelaVisual(parcela) {
+            const v = Math.max(0, Math.min(10, parcela.valor));
+            const colorFinal = new THREE.Color();
+
+            if (!parcela.tieneSemilla) {
+                colorFinal.setHex(0x554433); // Color tierra seca vacia
+            } else {
+                if (v <= 3) {
+                    colorFinal.copy(colorGris);
+                } else if (v > 3 && v <= 4.5) {
+                    const factor = (v - 3) / 1.5;
+                    colorFinal.copy(colorGris).lerp(colorMarron, factor);
+                } else if (v > 4.5 && v <= 6) {
+                    const factor = (v - 4.5) / 1.5;
+                    colorFinal.copy(colorMarron).lerp(colorNaranja, factor);
+                } else {
+                    const factor = (v - 6) / 4;
+                    colorFinal.copy(colorNaranja).lerp(colorAzul, factor);
+                }
+            }
+
+            parcela.material.color.copy(colorFinal);
+            parcela.div.innerHTML = obtenerEstadoSuelo(parcela);
+
+            // Actualizar visualización geométrica de la planta según crecimiento
+            if (parcela.tieneSemilla) {
+                parcela.meshPlanta.visible = true;
+                const escalaAlturaPlanta = Math.max(0.1, parcela.crecimiento * 0.05);
+                parcela.meshPlanta.scale.set(1, escalaAlturaPlanta, 1);
+            } else {
+                parcela.meshPlanta.visible = false;
+            }
+        }
+
+        // 10.1 FUNCION PARA EVALUAR LA ALARMA EN LA PARED
+        function evaluarAlarmaPared() {
+            const valA1 = listaParcelas[0].valor;
+            const valA2 = listaParcelas[1].valor;
+
+            if (valA1 >= 0 && valA1 <= 3 && valA2 >= 0 && valA2 <= 3) {
+                matAlarma.color.setHex(0x7F7F7F);
+                matAlarma.emissive.setHex(0x222222);
+            }
+            else if (valA1 >= 4 && valA1 <= 7 && valA2 >= 4 && valA2 <= 7) {
+                matAlarma.color.setHex(0x00FF00);
+                matAlarma.emissive.setHex(0x005500);
+            }
+            else if (valA1 >= 7 && valA1 <= 10 && valA2 >= 7 && valA2 <= 10) {
+                matAlarma.color.setHex(0xFF0000);
+                matAlarma.emissive.setHex(0x550000);
+            }
+            else {
+                matAlarma.color.setHex(0x444444);
+                matAlarma.emissive.setHex(0x000000);
+            }
+        }
+
+        function actualizarTanquesVisuales() {
+            const escalaAltura = Math.max(0.01, nivelAguaTanques / 10);
+            listaTanques.forEach(tanque => {
+                tanque.mesh.scale.set(1, escalaAltura, 1);
+            });
+            document.getElementById('val-agua').innerText = `${Math.round(nivelAguaTanques * 10)}%`;
+        }
+
+        function actualizarHUDJuego() {
+            document.getElementById('val-energia').innerText = `${Math.round(energiaSim)}%`;
+            document.getElementById('val-cosecha').innerText = cosechasTotales;
+        }
+
+        // Obtener la parcela más cercana al personaje (Sims style interact)
+        function obtenerParcelaMasCercana() {
+            let cercana = null;
+            let menorDistancia = Infinity;
+            listaParcelas.forEach(p => {
+                const posMundial = new THREE.Vector3();
+                p.mesh.getWorldPosition(posMundial);
+                const dist = grupoPersonaje.position.distanceTo(posMundial);
+                if (dist < menorDistancia) {
+                    menorDistancia = dist;
+                    cercana = p;
+                }
+            });
+            return cercana;
+        }
+
+        // Botón de acción principal del Sim
+        document.getElementById('btn-accion-sim').addEventListener('click', () => {
+            if (energiaSim <= 5.0) {
+                alert("¡El Sim está agotado! Debe dormir para recuperar energía.");
+                return;
+            }
+
+            const pCercana = obtenerParcelaMasCercana();
+            if (!pCercana) return;
+
+            const accion = document.getElementById('select-accion').value;
+
+            if (accion === 'sembrar') {
+                if (pCercana.tieneSemilla) {
+                    alert("Esta parcela ya tiene una planta sembrada.");
+                    return;
+                }
+                pCercana.tieneSemilla = true;
+                pCercana.crecimiento = 1.0;
+                pCercana.valor = 5.0; // Humedad inicial óptima al sembrar
+                energiaSim = Math.max(0, energiaSim - 5.0);
+            } else if (accion === 'regar') {
+                if (!pCercana.tieneSemilla) {
+                    alert("No hay planta aquí para regar. Tira semilla primero.");
+                    return;
+                }
+                if (nivelAguaTanques < 1.0) {
+                    alert("¡Tanques vacíos! Recargue agua primero.");
+                    return;
+                }
+                nivelAguaTanques = Math.max(0, nivelAguaTanques - 1.0);
+                pCercana.valor = Math.min(10, pCercana.valor + 3.0);
+                energiaSim = Math.max(0, energiaSim - 3.0);
+            } else if (accion === 'cosechar') {
+                if (!pCercana.tieneSemilla || pCercana.crecimiento < 10) {
+                    alert("La planta aún no está madura para cosechar.");
+                    return;
+                }
+                // Cosechada con éxito: se limpia la parcela
+                pCercana.tieneSemilla = false;
+                pCercana.crecimiento = 0;
+                pCercana.valor = 0;
+                cosechasTotales++;
+                energiaSim = Math.max(0, energiaSim - 8.0);
+            }
+
+            pCercana.inputEl.value = pCercana.valor.toFixed(1);
+            actualizarParcelaVisual(pCercana);
+            evaluarAlarmaPared();
+            actualizarTanquesVisuales();
+            actualizarHUDJuego();
+        });
+
+        document.getElementById('btn-dormir').addEventListener('click', () => {
+            energiaSim = 100.0;
+            actualizarHUDJuego();
+            alert("El Sim descansó y recuperó toda su energía.");
+        });
+
+        document.getElementById('btn-bombear').addEventListener('click', () => {
+            nivelAguaTanques = 10.0;
+            actualizarTanquesVisuales();
+        });
+
+        // Bucle de juego automático: evaporación y crecimiento de plantas
+        let tiempoUltimoCiclo = 0;
+        function simularJuegoSims(tiempoActual) {
+            if (tiempoActual - tiempoUltimoCiclo > 3000) { // Cada 3 segundos
+                listaParcelas.forEach(p => {
+                    if (p.tieneSemilla) {
+                        // Secado de la tierra
+                        if (p.valor > 0) {
+                            p.valor = Math.max(0, p.valor - 0.4);
+                        }
+                        // Crecimiento condicionado a la humedad
+                        if (p.valor >= 3.5 && p.valor <= 8.5) {
+                            p.crecimiento = Math.min(10, p.crecimiento + 1.2);
+                        } else {
+                            // Si se seca mucho o se inunda, la planta sufre y pierde crecimiento
+                            p.crecimiento = Math.max(1, p.crecimiento - 0.5);
+                        }
+                        p.inputEl.value = p.valor.toFixed(1);
+                        actualizarParcelaVisual(p);
+                    }
+                });
+                evaluarAlarmaPared();
+                actualizarHUDJuego();
+                tiempoUltimoCiclo = tiempoActual;
+            }
+        }
+
+        // Inicializar
+        listaParcelas.forEach(p => actualizarParcelaVisual(p));
+        evaluarAlarmaPared();
+        actualizarTanquesVisuales();
+        actualizarHUDJuego();
+
+        // 12. BUCLE DE ANIMACION, FISICA Y CONTROLES
+        let anguloRotacionPersonaje = 0;
+        const velocidadMovimiento = 0.05;
+        const velocidadRotacion = 0.04;
+
+        let velocidadSalto = 0;
+        const gravedad = 0.01;
+        const fuerzaSalto = 0.22;
+        let estaSaltando = false;
+
+        function animate(timestamp) {
+            requestAnimationFrame(animate);
+
+            simularJuegoSims(timestamp);
+
+            if (teclasPresionadas['ArrowLeft']) {
+                anguloRotacionPersonaje += velocidadRotacion;
+                grupoPersonaje.rotation.y = anguloRotacionPersonaje;
+                anguloOrbitaTheta = anguloRotacionPersonaje;
+            }
+            if (teclasPresionadas['ArrowRight']) {
+                anguloRotacionPersonaje -= velocidadRotacion;
+                grupoPersonaje.rotation.y = anguloRotacionPersonaje;
+                anguloOrbitaTheta = anguloRotacionPersonaje;
+            }
+
+            let vectorAdelante = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), anguloRotacionPersonaje);
+
+            if (teclasPresionadas['ArrowDown']) {
+                grupoPersonaje.position.addScaledVector(vectorAdelante, velocidadMovimiento);
+            }
+            if (teclasPresionadas['ArrowUp']) {
+                grupoPersonaje.position.addScaledVector(vectorAdelante, -velocidadMovimiento);
+            }
+
+            if (teclasPresionadas[' '] && !estaSaltando) {
+                velocidadSalto = fuerzaSalto;
+                estaSaltando = true;
+            }
+
+            if (estaSaltando) {
+                grupoPersonaje.position.y += velocidadSalto;
+                velocidadSalto -= gravedad;
+
+                if (grupoPersonaje.position.y <= 0) {
+                    grupoPersonaje.position.y = 0;
+                    estaSaltando = false;
+                    velocidadSalto = 0;
+                }
+            }
+
+            const objetivoCamaraPos = grupoPersonaje.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+
+            const xCamara = objetivoCamaraPos.x + distanciaCamara * Math.sin(anguloOrbitaPhi) * Math.sin(anguloOrbitaTheta);
+            const yCamara = objetivoCamaraPos.y + distanciaCamara * Math.cos(anguloOrbitaPhi);
+            const zCamara = objetivoCamaraPos.z + distanciaCamara * Math.sin(anguloOrbitaPhi) * Math.cos(anguloOrbitaTheta);
+
+            camera.position.set(xCamara, yCamara, zCamara);
+            camera.lookAt(objetivoCamaraPos);
+
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+        }
+
+        requestAnimationFrame(animate);
+
+        // 13. RESPONSIVIDAD DE VENTANA
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+
+</html>
